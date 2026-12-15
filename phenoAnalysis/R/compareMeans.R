@@ -18,7 +18,9 @@
 #' @param alpha the significance level. Default is 0.05.
 #' @param df the degrees of freedom of the t quantile. By default the denominator
 #'   degrees of freedom of the joint F test: Satterthwaite's for an lmer model,
-#'   the residual degrees of freedom for an lm model.
+#'   the residual degrees of freedom for an lm model. When the means are compared
+#'   on the hypothesis of the factor's type III ANOVA test, an lmer model gets
+#'   the degrees of freedom and p value of its ANOVA table.
 #' @param maxGroupLevels the largest number of levels that get letter groups. Default is 100.
 #' @return a list with:
 #'   \code{means}, a data frame of the levels sorted by mean, largest first, with the
@@ -26,7 +28,7 @@
 #'   \code{lsd} and \code{sed}, the mean, smallest and largest LSD and SED of all pairs;
 #'   \code{df}, \code{alpha}, \code{pValue} (the joint F test) and
 #'   \code{significant} (TRUE when pValue < alpha) and \code{note}, a message
-#'   when the F test is nonsignificant or letters are omitted, NULL otherwise.
+#'   when the F test is nonsignificant, NULL otherwise.
 #'   The values are not rounded.
 #' @export
 #'
@@ -59,7 +61,7 @@ compareMeans <- function(modelOut, factor='germplasmName', alpha=0.05, df=NULL, 
   if (sum(estimable) < 2) stop('At least two levels of ', factor, ' with a mean are needed to compare means.')
 
   emm <- emm[which(estimable)]
-  fTest <- meansFTest(emm, modelOut, mixed)
+  fTest <- meansFTest(emm, modelOut, mixed, factor)
   if (is.null(df)) df <- fTest$df
   if (!is.finite(df) || df <= 0 || is.na(fTest$pValue)) {
     stop('The F test of ', factor, ' has no degrees of freedom left, so the means are not compared.')
@@ -84,9 +86,6 @@ compareMeans <- function(modelOut, factor='germplasmName', alpha=0.05, df=NULL, 
   }
   if (length(means) > maxGroupLevels) {
     groups <- stats::setNames(rep(NA_character_, length(means)), names(means))
-    limitNote <- paste0('Letter groups are given for up to ', maxGroupLevels, ' levels. This trial has ',
-                        length(means), '.')
-    note <- paste(c(note, limitNote), collapse=' ')
   } else if (significant) {
     groups <- multcompView::multcompLetters(differ[ordered, ordered])$Letters
   } else {
@@ -111,7 +110,7 @@ compareMeans <- function(modelOut, factor='germplasmName', alpha=0.05, df=NULL, 
 }
 
 # Consecutive contrasts jointly test equality of the reported means.
-meansFTest <- function(emm, modelOut, mixed) {
+meansFTest <- function(emm, modelOut, mixed, factor) {
 
   contrasts <- emmeans::contrast(emm, 'consec')
   if (mixed) {
@@ -123,9 +122,29 @@ meansFTest <- function(emm, modelOut, mixed) {
     L <- contrasts@linfct
     dropped <- attr(stats::model.matrix(modelOut), 'col.dropped')
     if (length(dropped)) L <- L[, -dropped, drop=FALSE]
+    L <- anovaContrasts(modelOut, factor, L)
     test <- lmerTest::contestMD(modelOut, L, ddf='Satterthwaite')
     return(list(pValue=test[['Pr(>F)']][1], df=test$DenDF[1]))
   }
   test <- as.data.frame(emmeans::test(contrasts, joint=TRUE))
   list(pValue=test$p.value[1], df=test$df2[1])
+}
+
+# Satterthwaite's denominator degrees of freedom of a test with more than one
+# numerator degree of freedom depend on how its contrasts are written, not only
+# on the hypothesis. When the contrasts of the means span the same hypothesis as
+# the type III ANOVA test of the factor, that test's contrasts are used, so the
+# comparison reports the degrees of freedom and p value of the ANOVA table.
+# Otherwise, as with an interaction or a covariate, the hypotheses differ and the
+# contrasts of the means are kept.
+anovaContrasts <- function(modelOut, factor, L) {
+
+  termL <- tryCatch(
+    lmerTest::show_tests(stats::anova(modelOut, type='III', ddf='Satterthwaite'),
+                         fractions=FALSE)[[factor]],
+    error=function(e) NULL)
+  if (is.null(termL) || ncol(termL) != ncol(L)) return(L)
+
+  rank <- qr(L)$rank
+  if (qr(termL)$rank == rank && qr(rbind(L, termL))$rank == rank) termL else L
 }
