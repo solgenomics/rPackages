@@ -61,3 +61,28 @@ test_that("large adjusted means also keep their full numeric precision", {
   expect_true(all(exactMeans(m) >= 1e4))
   expect_identical(means[[2]], exactMeans(m))
 })
+
+fitRandom <- function(d) lmerTest::lmer(trait ~ (1|germplasmName) + (1|blockNumber), data=d)
+
+exactBlups <- function(m) {
+  lme4::ranef(m)$germplasmName[['(Intercept)']] + lme4::fixef(m)[['(Intercept)']]
+}
+
+test_that("random effects adjusted means keep their full numeric precision", {
+  for (scale in c(1/1000, 1, 1000)) {
+    m <- fitRandom(rcbd(scale=scale))
+    means <- structureAdjMeans(m, 'trait', genotypeEffectType='random')
+
+    expect_named(means, c('germplasmName', 'trait_Adjusted_means_random_effects'))
+    expect_identical(means$germplasmName, rownames(lme4::ranef(m)$germplasmName))
+    expect_identical(means[[2]], exactBlups(m))
+  }
+})
+
+test_that("small random effects adjusted means are not rounded to 5 decimals", {
+  m <- fitRandom(rcbd(scale=1/1000))
+  means <- getAdjMeans(modelOut=m, traitName='trait', genotypeEffectType='random')
+
+  expect_true(any(means[[2]] != round(means[[2]], 5)))
+  expect_identical(means[[2]], exactBlups(m))
+})

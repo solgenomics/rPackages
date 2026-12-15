@@ -4,8 +4,8 @@
 #' @param modelOut a lmer model output.
 #' @param traitName a character vector or string of the trait name of interest in the dataset.
 #' @param adjMeansVariable name of the variable adjusted means to calculate for, the default is germplasmName.
-#' @return a dataframe of the adjusted means for the genotypes. Fixed effects means are
-#'   returned at the full numeric precision of the model estimates.
+#' @return a dataframe of the adjusted means for the genotypes. Fixed effects means and
+#'   random effects BLUPs are returned at the full numeric precision of the model estimates.
 #' @export
 #'
 
@@ -27,12 +27,11 @@ structureAdjMeans <- function(modelOut,
     blups <- lme4::ranef(modelOut)
     blups <- blups[[adjMeansVariable]]
     names(blups) <- traitName
-    blups <- rownames_to_column(blups, adjMeansVariable)
 
-    sumFormula <- paste0(traitName, " + ", lme4::fixef(modelOut))
-    adjMeans <- blups %>% mutate_(.dots = setNames(sumFormula, traitName))
-    roundMeans <- paste0('round(', traitName, ' ,5)')
-    adjMeans  <- adjMeans %>% mutate_(.dots = setNames(roundMeans, traitName))
+    # The intercept is added as a number, not pasted into a formula, which
+    # would keep only 15 significant digits of it.
+    blups[[traitName]] <- blups[[traitName]] + lme4::fixef(modelOut)[['(Intercept)']]
+    adjMeans <- rownames_to_column(blups, adjMeansVariable)
     names(adjMeans)[2] <- paste0(traitName, '_Adjusted_means_random_effects')
 
      return(adjMeans)
