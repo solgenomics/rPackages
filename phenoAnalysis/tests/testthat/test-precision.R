@@ -1,21 +1,35 @@
-rcbd <- function(scale=1) {
+rcbd <- function(scale=1, effect=0.6) {
   d <- expand.grid(germplasmName=paste0('CP-', 1:8), blockNumber=factor(1:4), stringsAsFactors=TRUE)
-  d$trait <- (10 + as.numeric(d$germplasmName) * 0.6 + c(0, 1.5, -1, 2)[d$blockNumber] +
+  d$trait <- (10 + as.numeric(d$germplasmName) * effect + c(0, 1.5, -1, 2)[d$blockNumber] +
               0.8 * sin(seq_len(nrow(d)))) * scale
   d
 }
 
 fit <- function(d) lmerTest::lmer(trait ~ germplasmName + (1|blockNumber), data=d)
 
-test_that("the ANOVA table shows a small p value, not 0", {
+test_that("the ANOVA table shows a p value below 0.001 as <0.001, not 0", {
   m <- fit(rcbd())
   p <- stats::anova(m)[['Pr(>F)']]
   expect_lt(p, 1e-4)
 
   for (tableType in c('text', 'html')) {
     table <- paste(getAnovaTable(m, tableType=tableType, traitName='trait'), collapse='\n')
-    expect_match(table, format.pval(p, digits=3), fixed=TRUE)
+    expect_match(table, '< ?0\\.001')
+    expect_no_match(table, 'e-0', fixed=TRUE)
     expect_no_match(table, '0.0000', fixed=TRUE)
+  }
+})
+
+test_that("the ANOVA table keeps 3 significant digits of a p value from 0.001", {
+  m <- fit(rcbd(effect=0.3))
+  p <- stats::anova(m)[['Pr(>F)']]
+  expect_gt(p, 0.001)
+  expect_lt(p, 0.01)
+
+  for (tableType in c('text', 'html')) {
+    table <- paste(getAnovaTable(m, tableType=tableType, traitName='trait'), collapse='\n')
+    expect_match(table, as.character(signif(p, 3)), fixed=TRUE)
+    expect_no_match(table, '< ?0\\.001')
   }
 })
 

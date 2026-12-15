@@ -17,8 +17,9 @@ getAnovaTable(modelOut, tableType = NULL, traitName = NULL, ...)
 }
 \value{
 a stargazer formatted anova table of chosen type, html type by default.
-  The values have 4 significant digits and the p value 3, so a small p value
-  shows as 1.3e-06, not 0, and a trait with small values keeps them.
+  The values have 4 significant digits, so a trait with small values keeps
+  them. The p value has 3 significant digits, and a p value below 0.001
+  shows as <0.001, not 0.
 }
 \description{
 Generates the anova table
