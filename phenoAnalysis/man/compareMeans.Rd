@@ -22,7 +22,9 @@ compareMeans(
 
 \item{df}{the degrees of freedom of the t quantile. By default the denominator
 degrees of freedom of the joint F test: Satterthwaite's for an lmer model,
-the residual degrees of freedom for an lm model.}
+the residual degrees of freedom for an lm model. When the means are compared
+on the hypothesis of the factor's type III ANOVA test, an lmer model gets
+the degrees of freedom and p value of its ANOVA table.}
 
 \item{maxGroupLevels}{the largest number of levels that get letter groups. Default is 100.}
 }
@@ -33,7 +35,7 @@ a list with:
   \code{lsd} and \code{sed}, the mean, smallest and largest LSD and SED of all pairs;
   \code{df}, \code{alpha}, \code{pValue} (the joint F test) and
   \code{significant} (TRUE when pValue < alpha) and \code{note}, a message
-  when the F test is nonsignificant or letters are omitted, NULL otherwise.
+  when the F test is nonsignificant, NULL otherwise.
   The values are not rounded.
 }
 \description{

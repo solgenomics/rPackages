@@ -76,8 +76,7 @@ test_that("many levels get the LSD but no letters", {
 
   expect_true(all(is.na(out$means$group)))
   expect_true(out$significant)
-  expect_match(out$note, 'up to 10 levels')
-  expect_false(grepl('Use the LSD', out$note, fixed=TRUE))
+  expect_null(out$note)
   expect_gt(out$lsd['mean'], 0)
 })
 
@@ -89,8 +88,7 @@ test_that("omitting letters still reports a failed protection test", {
   expect_false(out$significant)
   expect_true(all(is.na(out$means$group)))
   expect_match(out$note, 'not significant')
-  expect_match(out$note, 'up to 2 levels')
-  expect_false(grepl('Use the LSD', out$note, fixed=TRUE))
+  expect_false(grepl('Letter groups', out$note, fixed=TRUE))
 })
 
 test_that("the means are not rounded", {
@@ -164,6 +162,51 @@ test_that("the mixed-model F test uses the compared means in a covariate interac
     trait ~ germplasmName * x + duplicate + (1|blockNumber), data=d
   ))
   expect_equal(compareMeans(aliased), out, tolerance=1e-6)
+})
+
+# Incomplete blocks within replicates, as in an alpha lattice.
+alphaLattice <- function(seed=4, entries=12, reps=3, blockSize=4) {
+  previousSeed <- get0('.Random.seed', envir=.GlobalEnv, inherits=FALSE)
+  on.exit({
+    if (is.null(previousSeed)) {
+      rm('.Random.seed', envir=.GlobalEnv)
+    } else {
+      assign('.Random.seed', previousSeed, envir=.GlobalEnv)
+    }
+  })
+  set.seed(seed)
+  d <- do.call(rbind, lapply(seq_len(reps), function(r) {
+    data.frame(replicate=factor(r), germplasmName=sample(paste0('CP-', seq_len(entries))),
+               blockNumber=factor(rep(seq_len(entries / blockSize), each=blockSize)))
+  }))
+  d$germplasmName <- factor(d$germplasmName, levels=paste0('CP-', seq_len(entries)))
+  blocks <- interaction(d$replicate, d$blockNumber)
+  d$trait <- 10 + as.numeric(d$germplasmName) * 0.3 + rnorm(reps)[d$replicate] +
+    rnorm(nlevels(blocks))[blocks] + rnorm(nrow(d))
+  d
+}
+
+test_that("the mixed-model F test of a single factor is the test of the ANOVA table", {
+  model <- lmerTest::lmer(trait ~ germplasmName + (1|replicate/blockNumber), data=alphaLattice())
+  expect_false(lme4::isSingular(model))
+  anovaTable <- stats::anova(model, type='III', ddf='Satterthwaite')
+  out <- compareMeans(model)
+
+  expect_equal(out$df, anovaTable['germplasmName', 'DenDF'], tolerance=1e-8)
+  expect_equal(out$pValue, anovaTable['germplasmName', 'Pr(>F)'], tolerance=1e-8)
+
+  # The consecutive contrasts of the means test the same hypothesis but give
+  # Satterthwaite's approximation other degrees of freedom, as in a trial whose
+  # comparison reported another p value than its ANOVA table.
+  emm <- emmeans::emmeans(model, 'germplasmName', lmer.df='asymptotic')
+  consecutive <- lmerTest::contestMD(model, emmeans::contrast(emm, 'consec')@linfct, ddf='Satterthwaite')
+  expect_equal(consecutive[['F value']], anovaTable['germplasmName', 'F value'], tolerance=1e-8)
+  expect_gt(abs(consecutive$DenDF - out$df), 0.5)
+
+  # The LSD uses the degrees of freedom of that test.
+  refSED <- as.data.frame(summary(pairs(emm, adjust='none')))$SE
+  refLSD <- stats::qt(0.975, out$df) * refSED
+  expect_equal(out$lsd, c(mean=mean(refLSD), min=min(refLSD), max=max(refLSD)))
 })
 
 test_that("a factor name with a space is found", {
